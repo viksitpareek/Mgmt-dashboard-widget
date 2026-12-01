@@ -283,7 +283,7 @@
    ========================================================= */
 
 /* Financial year: 1 April FY_START_YEAR to 31 March FY_START_YEAR + 1 */
-var WIDGET_VERSION = "v15 - New design: grouped cards, pace, coverage, cleaner tables";
+var WIDGET_VERSION = "v16 - Renewal deals left out everywhere";
 
 var FY_START_YEAR = 2026;
 var FY_FILTER = FY_START_YEAR + "-" + (FY_START_YEAR + 1);   // Deal Year (Year2) value
@@ -300,6 +300,10 @@ var FY_FILTER = FY_START_YEAR + "-" + (FY_START_YEAR + 1);   // Deal Year (Year2
 
 /* Only deals with one of these Deal Type values are used anywhere on the dashboard */
 var DEAL_TYPE_VALUES = ["New", "New Business"];
+
+/* Renewal deals are never counted, even if their Deal Type says New.
+ * A deal is a renewal when its Deal Type, Deal Name or Stage contains this word. */
+var RENEWAL_PATTERN = /renew/i;
 
 /*
  * Field API names. Leave "" to auto-detect. If the grey note under the
@@ -1516,6 +1520,8 @@ function buildLiveData(dealMeta, accountMeta, deals, accounts, demoResult) {
         teamAccountCounts: teamAccountCounts,
         yearDealCount: deals.filter(function(d) { return dealFiscalYear(d) === FY_FILTER; }).length,
         fyDealCount: fyDeals.length,
+        mislabelledRenewals: deals.filter(function(d) { return dealFiscalYear(d) === FY_FILTER && isMislabelledRenewal(d); })
+            .map(function(d) { return { name: d.Deal_Name || "(No name)", account: ddLookupName(d.Account_Name, ""), stage: d.Stage || "" }; }),
         outsideWindow: outsideWindow
     };
 }
@@ -1585,7 +1591,23 @@ function accountHasDemo(live, accountId, selectedQuarter) {
 }
 
 
+function isRenewalDeal(deal) {
+    if (!deal) return false;
+    var typeText = fieldInfo.dealType && fieldInfo.dealType.api ? fieldValueList(deal[fieldInfo.dealType.api]).join(" ") : "";
+    return RENEWAL_PATTERN.test(typeText) || RENEWAL_PATTERN.test(String(deal.Deal_Name || "")) ||
+        RENEWAL_PATTERN.test(String(deal.Stage || ""));
+}
+
+
+/* Deal Type New but named / staged as a renewal: left out, and listed in Data notes so the Deal Type can be fixed */
+function isMislabelledRenewal(deal) {
+    return RENEWAL_PATTERN.test(String(deal.Deal_Name || "")) && !!(fieldInfo.dealType && fieldInfo.dealType.found) &&
+        valueIsNewDealType(deal[fieldInfo.dealType.api]);
+}
+
+
 function dealTypeOk(deal) {
+    if (isRenewalDeal(deal)) return false;
     if (!fieldInfo.dealType.found) return true;   // field not found: don't hide everything, a warning is shown
     return valueIsNewDealType(deal[fieldInfo.dealType.api]);
 }
@@ -3321,7 +3343,7 @@ function dataSourceNotes(m, live, missingOwners) {
 
     var html = '<div class="data-source">' + live.deals.length + ' deals loaded, ' + live.fyDealCount +
         ' with Deal Year ' + FY_FILTER + ' and Deal Type ' + escapeHtml(DEAL_TYPE_VALUES.join(" / ")) +
-        '. Renewal Notice stages are left out. Knimbus Default is left out of this table, the Stage-wise funnel and the Current Pipeline card. Fields used: Amount = ' +
+        '. Renewal deals (Deal Type, deal name or stage containing "Renewal") and Renewal Notice stages are left out. Knimbus Default is left out of this table, the Stage-wise funnel and the Current Pipeline card. Fields used: Amount = ' +
         escapeHtml(f.amount.label) + ' (' + escapeHtml(f.amount.api) + ', read as ' + amountUnitInUse +
         '), Plan = ' + escapeHtml(f.plan.label) + ' (' + escapeHtml(f.plan.api) +
         '), Product = ' + escapeHtml(f.product.label) + ' (' + escapeHtml(f.product.api) +
@@ -3358,6 +3380,14 @@ function dataSourceNotes(m, live, missingOwners) {
     } else if (live.yearDealCount > 0 && live.fyDealCount === 0) {
         warnings.push('No ' + FY_FILTER + ' deal has Deal Type ' + escapeHtml(DEAL_TYPE_VALUES.join(" / ")) +
             '. Check the exact picklist value and update <code>DEAL_TYPE_VALUES</code>.');
+    }
+    if (live.mislabelledRenewals && live.mislabelledRenewals.length) {
+        var mr = live.mislabelledRenewals;
+        warnings.push(mr.length + ' ' + FY_FILTER + ' deal' + (mr.length === 1 ? ' has' : 's have') + ' Deal Type ' +
+            escapeHtml(DEAL_TYPE_VALUES.join(" / ")) + ' but look like renewals (the word "Renewal" in the deal name), ' +
+            'so they are left out. Please correct their Deal Type in Zoho: ' +
+            mr.slice(0, 15).map(function(d) { return '<b>' + escapeHtml(d.name) + '</b>' + (d.account ? ' (' + escapeHtml(d.account) + ')' : ''); }).join(", ") +
+            (mr.length > 15 ? ' and ' + (mr.length - 15) + ' more' : '') + '.');
     }
     if (live.deals.length > 0 && live.yearDealCount === 0) {
         warnings.push('No deal has Deal Year ' + FY_FILTER + '. Set <code>DEAL_FIELDS.year</code> to your Deal Year API name.');
