@@ -283,7 +283,7 @@
    ========================================================= */
 
 /* Financial year: 1 April FY_START_YEAR to 31 March FY_START_YEAR + 1 */
-var WIDGET_VERSION = "v17 - Renewal check on every Type field";
+var WIDGET_VERSION = "v18 - Accounts need a Deal Type New deal of this FY (renewal-only accounts left out)";
 
 var FY_START_YEAR = 2026;
 var FY_FILTER = FY_START_YEAR + "-" + (FY_START_YEAR + 1);   // Deal Year (Year2) value
@@ -370,7 +370,10 @@ var ALLOWED_ACCOUNT_OWNERS = ["Anurag Mishra", "Tejal Pandya", "GIST HQ", "Ashis
 /*
  * Accounts are counted (Total / Touched / Untouched, bucket table, summary)
  * only if they have at least one deal with Deal Type New (any Product).
+ * true  = that New deal must have Deal Year FY_FILTER, so accounts whose deal this year is only a renewal are left out
+ * false = a New deal of any year is enough (old rule)
  */
+var ACCOUNT_SCOPE_FY_ONLY = true;
 var GIST_HQ_OWNER_NAME = "GIST HQ";
 
 /* Gist Account Owner filter (shown for GIST HQ): these names + "Others" (every other / blank value).
@@ -1382,6 +1385,7 @@ function buildLiveData(dealMeta, accountMeta, deals, accounts, demoResult) {
     var scopedAccountIds = {};
     deals.forEach(function(d) {
         if (!dealTypeOk(d)) return;
+        if (ACCOUNT_SCOPE_FY_ONLY && dealFiscalYear(d) !== FY_FILTER) return;
         var accId = ddLookupId(d.Account_Name);
         if (accId) scopedAccountIds[accId] = true;
     });
@@ -3727,7 +3731,7 @@ function renderAccountOwnerSummary() {
     }
 
     html += '</tbody></table></div>';
-    html += '<div class="data-source">Accounts with at least one Deal Type New deal. Won and Lost count accounts with a deal in that stage ' +
+    html += '<div class="data-source">Accounts with at least one Deal Type New deal' + (ACCOUNT_SCOPE_FY_ONLY ? ' of Deal Year ' + FY_FILTER + ' (accounts with only a renewal deal this year are left out)' : '') + '. Won and Lost count accounts with a deal in that stage ' +
         '(Deal Year ' + FY_FILTER + ', in the selected period).</div>';
 
     container.innerHTML = html;
