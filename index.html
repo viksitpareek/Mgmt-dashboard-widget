@@ -283,7 +283,7 @@
    ========================================================= */
 
 /* Financial year: 1 April FY_START_YEAR to 31 March FY_START_YEAR + 1 */
-var WIDGET_VERSION = "v16 - Renewal deals left out everywhere";
+var WIDGET_VERSION = "v17 - Renewal check on every Type field";
 
 var FY_START_YEAR = 2026;
 var FY_FILTER = FY_START_YEAR + "-" + (FY_START_YEAR + 1);   // Deal Year (Year2) value
@@ -1301,6 +1301,8 @@ function chooseProductField(options, deals) {
 function chooseDealTypeField(options, deals) {
     if (DEAL_FIELDS.dealType) return describeField(DEAL_FIELDS.dealType, options, true);
     return pickByTiers(options, [
+        function(o) { return String(o.label || "").trim().toLowerCase() === "deal type"; },
+        function(o) { return ["Type", "Opportunity_Type", "Deal_Type"].indexOf(o.api) !== -1; },
         function(o) { return /deal ?type/.test(optionText(o)); },
         function(o) { return o.api === "Type"; },
         function(o) { return /\btype\b/.test(optionText(o)); }
@@ -1339,6 +1341,12 @@ function buildLiveData(dealMeta, accountMeta, deals, accounts, demoResult) {
         })();
     fieldInfo.year = chooseYearField(dealOptions, deals);
     fieldInfo.dealType = chooseDealTypeField(dealOptions, deals);
+    // every Deals field with "type" in its label or API name is checked for "Renewal"
+    fieldInfo.renewalFields = dealOptions.filter(function(o) { return /\btype\b/.test(optionText(o)); })
+        .map(function(o) { return { api: o.api, label: o.label }; });
+    if (fieldInfo.dealType.api && !fieldInfo.renewalFields.some(function(o) { return o.api === fieldInfo.dealType.api; })) {
+        fieldInfo.renewalFields.push({ api: fieldInfo.dealType.api, label: fieldInfo.dealType.label });
+    }
 
     var fyDeals = deals.filter(function(d) { return dealFiscalYear(d) === FY_FILTER && dealTypeOk(d); });
     var scope = fyDeals.length ? fyDeals : deals;
@@ -1520,6 +1528,18 @@ function buildLiveData(dealMeta, accountMeta, deals, accounts, demoResult) {
         teamAccountCounts: teamAccountCounts,
         yearDealCount: deals.filter(function(d) { return dealFiscalYear(d) === FY_FILTER; }).length,
         fyDealCount: fyDeals.length,
+        renewalLeftOut: deals.filter(function(d) { return dealFiscalYear(d) === FY_FILTER && isRenewalDeal(d); }).length,
+        renewalByField: (function() {
+            var out = {};
+            deals.forEach(function(d) {
+                if (dealFiscalYear(d) !== FY_FILTER) return;
+                (fieldInfo.renewalFields || []).forEach(function(o) {
+                    var v = fieldValueList(d[o.api]).join(" ");
+                    if (RENEWAL_PATTERN.test(v)) out[o.label] = (out[o.label] || 0) + 1;
+                });
+            });
+            return out;
+        })(),
         mislabelledRenewals: deals.filter(function(d) { return dealFiscalYear(d) === FY_FILTER && isMislabelledRenewal(d); })
             .map(function(d) { return { name: d.Deal_Name || "(No name)", account: ddLookupName(d.Account_Name, ""), stage: d.Stage || "" }; }),
         outsideWindow: outsideWindow
@@ -1593,7 +1613,7 @@ function accountHasDemo(live, accountId, selectedQuarter) {
 
 function isRenewalDeal(deal) {
     if (!deal) return false;
-    var typeText = fieldInfo.dealType && fieldInfo.dealType.api ? fieldValueList(deal[fieldInfo.dealType.api]).join(" ") : "";
+    var typeText = (fieldInfo.renewalFields || []).map(function(o) { return fieldValueList(deal[o.api]).join(" "); }).join(" ");
     return RENEWAL_PATTERN.test(typeText) || RENEWAL_PATTERN.test(String(deal.Deal_Name || "")) ||
         RENEWAL_PATTERN.test(String(deal.Stage || ""));
 }
@@ -3343,6 +3363,10 @@ function dataSourceNotes(m, live, missingOwners) {
 
     var html = '<div class="data-source">' + live.deals.length + ' deals loaded, ' + live.fyDealCount +
         ' with Deal Year ' + FY_FILTER + ' and Deal Type ' + escapeHtml(DEAL_TYPE_VALUES.join(" / ")) +
+        '. Renewal check: ' + (live.renewalLeftOut || 0) + ' ' + FY_FILTER + ' deals left out as renewals' +
+        (function() { var r = live.renewalByField || {}; var k = Object.keys(r);
+            return k.length ? ' (' + k.map(function(x) { return escapeHtml(x) + ': ' + r[x]; }).join(", ") + ')' : ''; })() +
+        '; Type fields checked: ' + ((fieldInfo.renewalFields || []).map(function(o) { return escapeHtml(o.label) + ' (' + escapeHtml(o.api) + ')'; }).join(", ") || 'none found') +
         '. Renewal deals (Deal Type, deal name or stage containing "Renewal") and Renewal Notice stages are left out. Knimbus Default is left out of this table, the Stage-wise funnel and the Current Pipeline card. Fields used: Amount = ' +
         escapeHtml(f.amount.label) + ' (' + escapeHtml(f.amount.api) + ', read as ' + amountUnitInUse +
         '), Plan = ' + escapeHtml(f.plan.label) + ' (' + escapeHtml(f.plan.api) +
